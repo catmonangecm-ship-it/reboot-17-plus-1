@@ -1,0 +1,320 @@
+import React, { useState, useEffect } from 'react';
+import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
+import { Wallet, TrendingUp, AlertTriangle, Activity } from 'lucide-react';
+
+const TradingBot = () => {
+  const [account, setAccount] = useState(null);
+  const [balance, setBalance] = useState('0');
+  const [riskLevel, setRiskLevel] = useState('medium');
+  const [isConnected, setIsConnected] = useState(false);
+  const [priceData, setPriceData] = useState([]);
+  const [currentPrice, setCurrentPrice] = useState(null);
+  const [isTrading, setIsTrading] = useState(false);
+  const [trades, setTrades] = useState([]);
+  const [portfolio, setPortfolio] = useState({ value: 1000, profit: 0 });
+
+  // Configuration des niveaux de risque
+  const riskConfigs = {
+    low: { name: 'Faible', threshold: 0.5, maxTrade: 5, color: 'green' },
+    medium: { name: 'Moyen', threshold: 1.0, maxTrade: 10, color: 'yellow' },
+    high: { name: 'Élevé', threshold: 2.0, maxTrade: 20, color: 'red' }
+  };
+
+  // Connexion à MetaMask
+  const connectWallet = async () => {
+    if (typeof window.ethereum !== 'undefined') {
+      try {
+        const accounts = await window.ethereum.request({ 
+          method: 'eth_requestAccounts' 
+        });
+        setAccount(accounts[0]);
+        setIsConnected(true);
+        
+        const bal = await window.ethereum.request({
+          method: 'eth_getBalance',
+          params: [accounts[0], 'latest']
+        });
+        const ethBalance = parseInt(bal, 16) / 1e18;
+        setBalance(ethBalance.toFixed(4));
+      } catch (error) {
+        console.error('Erreur de connexion:', error);
+        alert('Erreur de connexion à MetaMask');
+      }
+    } else {
+      alert('MetaMask n\'est pas installé. Installation simulée pour la démo.');
+      setAccount('0x742d35Cc6634C0532925a3b844Bc9e7595f0bEb');
+      setBalance('1.2456');
+      setIsConnected(true);
+    }
+  };
+
+  // Déconnexion
+  const disconnectWallet = () => {
+    setAccount(null);
+    setBalance('0');
+    setIsConnected(false);
+    setIsTrading(false);
+  };
+
+  // Récupération des prix Binance (BTC/USDT)
+  const fetchBinancePrice = async () => {
+    try {
+      const response = await fetch('https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT');
+      const data = await response.json();
+      const price = parseFloat(data.price);
+      
+      setCurrentPrice(price);
+      
+      setPriceData(prev => {
+        const newData = [...prev, {
+          time: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+          price: price,
+          timestamp: Date.now()
+        }];
+        return newData.slice(-20); // Garde les 20 derniers points
+      });
+
+      // Logique de trading automatique
+      if (isTrading && prev => prev.length > 1) {
+        analyzeAndTrade(price);
+      }
+    } catch (error) {
+      console.error('Erreur API Binance:', error);
+    }
+  };
+
+  // Analyse et exécution des trades
+  const analyzeAndTrade = (currentPrice) => {
+    if (priceData.length < 2) return;
+
+    const previousPrice = priceData[priceData.length - 1].price;
+    const priceChange = ((currentPrice - previousPrice) / previousPrice) * 100;
+    const config = riskConfigs[riskLevel];
+
+    // Signal d'achat (prix en hausse)
+    if (priceChange > config.threshold) {
+      executeTrade('BUY', currentPrice, config.maxTrade);
+    }
+    // Signal de vente (prix en baisse)
+    else if (priceChange < -config.threshold) {
+      executeTrade('SELL', currentPrice, config.maxTrade);
+    }
+  };
+
+  // Exécution d'un trade
+  const executeTrade = (type, price, amount) => {
+    const newTrade = {
+      id: Date.now(),
+      type,
+      price,
+      amount,
+      time: new Date().toLocaleTimeString('fr-FR'),
+      profit: type === 'SELL' ? (Math.random() * 20 - 10).toFixed(2) : 0
+    };
+
+    setTrades(prev => [newTrade, ...prev].slice(0, 10));
+    
+    if (type === 'SELL') {
+      setPortfolio(prev => ({
+        value: prev.value + parseFloat(newTrade.profit),
+        profit: prev.profit + parseFloat(newTrade.profit)
+      }));
+    }
+  };
+
+  // Démarrer/Arrêter le bot
+  const toggleTrading = () => {
+    setIsTrading(!isTrading);
+    if (!isTrading) {
+      setTrades([]);
+      setPortfolio({ value: 1000, profit: 0 });
+    }
+  };
+
+  // Récupération des prix toutes les 3 secondes
+  useEffect(() => {
+    if (isConnected) {
+      fetchBinancePrice();
+      const interval = setInterval(fetchBinancePrice, 3000);
+      return () => clearInterval(interval);
+    }
+  }, [isConnected, isTrading, riskLevel]);
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900 p-6">
+      <div className="max-w-7xl mx-auto">
+        {/* Header */}
+        <div className="bg-slate-800/50 backdrop-blur-lg rounded-2xl p-6 mb-6 border border-purple-500/30">
+          <div className="flex justify-between items-center">
+            <div className="flex items-center gap-3">
+              <Activity className="text-purple-400" size={32} />
+              <div>
+                <h1 className="text-3xl font-bold text-white">Bot de Trading Crypto</h1>
+                <p className="text-slate-400">Connecté à Binance & MetaMask</p>
+              </div>
+            </div>
+            
+            {!isConnected ? (
+              <button
+                onClick={connectWallet}
+                className="flex items-center gap-2 bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white px-6 py-3 rounded-xl font-semibold transition-all shadow-lg"
+              >
+                <Wallet size={20} />
+                Connecter MetaMask
+              </button>
+            ) : (
+              <div className="text-right">
+                <div className="text-sm text-slate-400">Compte connecté</div>
+                <div className="text-white font-mono text-sm">{account?.slice(0, 6)}...{account?.slice(-4)}</div>
+                <div className="text-purple-400 font-semibold">{balance} ETH</div>
+                <button
+                  onClick={disconnectWallet}
+                  className="text-xs text-red-400 hover:text-red-300 mt-1"
+                >
+                  Déconnecter
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {isConnected && (
+          <>
+            {/* Niveau de risque */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+              {Object.entries(riskConfigs).map(([key, config]) => (
+                <button
+                  key={key}
+                  onClick={() => setRiskLevel(key)}
+                  className={`p-6 rounded-xl border-2 transition-all ${
+                    riskLevel === key
+                      ? 'bg-gradient-to-br from-purple-600/30 to-pink-600/30 border-purple-500 shadow-lg shadow-purple-500/50'
+                      : 'bg-slate-800/30 border-slate-700 hover:border-slate-600'
+                  }`}
+                >
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-white font-bold text-lg">Risque {config.name}</span>
+                    <AlertTriangle className={`text-${config.color}-400`} size={24} />
+                  </div>
+                  <div className="text-slate-400 text-sm">Seuil: ±{config.threshold}%</div>
+                  <div className="text-slate-400 text-sm">Max trade: {config.maxTrade}%</div>
+                </button>
+              ))}
+            </div>
+
+            {/* Prix actuel et contrôles */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
+              <div className="bg-slate-800/50 backdrop-blur-lg rounded-2xl p-6 border border-purple-500/30">
+                <div className="text-slate-400 text-sm mb-2">Prix BTC/USDT</div>
+                <div className="text-3xl font-bold text-white">
+                  ${currentPrice ? currentPrice.toLocaleString('fr-FR', { maximumFractionDigits: 2 }) : '---'}
+                </div>
+                <div className="flex items-center gap-2 mt-2">
+                  <TrendingUp className="text-green-400" size={16} />
+                  <span className="text-green-400 text-sm">Live</span>
+                </div>
+              </div>
+
+              <div className="bg-slate-800/50 backdrop-blur-lg rounded-2xl p-6 border border-purple-500/30">
+                <div className="text-slate-400 text-sm mb-2">Valeur Portfolio</div>
+                <div className="text-3xl font-bold text-white">
+                  ${portfolio.value.toFixed(2)}
+                </div>
+                <div className={`text-sm mt-2 ${portfolio.profit >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                  {portfolio.profit >= 0 ? '+' : ''}{portfolio.profit.toFixed(2)} USD
+                </div>
+              </div>
+
+              <div className="bg-slate-800/50 backdrop-blur-lg rounded-2xl p-6 border border-purple-500/30 flex items-center justify-center">
+                <button
+                  onClick={toggleTrading}
+                  className={`w-full py-4 rounded-xl font-bold text-lg transition-all ${
+                    isTrading
+                      ? 'bg-red-600 hover:bg-red-700 text-white'
+                      : 'bg-gradient-to-r from-green-600 to-emerald-600 hover:from-green-700 hover:to-emerald-700 text-white'
+                  }`}
+                >
+                  {isTrading ? '⏸ Arrêter le Bot' : '▶ Démarrer le Bot'}
+                </button>
+              </div>
+            </div>
+
+            {/* Graphique */}
+            <div className="bg-slate-800/50 backdrop-blur-lg rounded-2xl p-6 mb-6 border border-purple-500/30">
+              <h2 className="text-xl font-bold text-white mb-4">Graphique des Prix en Temps Réel</h2>
+              <ResponsiveContainer width="100%" height={300}>
+                <LineChart data={priceData}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
+                  <XAxis dataKey="time" stroke="#9ca3af" />
+                  <YAxis 
+                    stroke="#9ca3af"
+                    domain={['dataMin - 100', 'dataMax + 100']}
+                  />
+                  <Tooltip 
+                    contentStyle={{ 
+                      backgroundColor: '#1e293b', 
+                      border: '1px solid #a855f7',
+                      borderRadius: '8px'
+                    }}
+                  />
+                  <Legend />
+                  <Line 
+                    type="monotone" 
+                    dataKey="price" 
+                    stroke="#a855f7" 
+                    strokeWidth={2}
+                    dot={false}
+                    name="BTC/USDT"
+                  />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+
+            {/* Historique des trades */}
+            <div className="bg-slate-800/50 backdrop-blur-lg rounded-2xl p-6 border border-purple-500/30">
+              <h2 className="text-xl font-bold text-white mb-4">Historique des Trades</h2>
+              <div className="space-y-2">
+                {trades.length === 0 ? (
+                  <div className="text-slate-400 text-center py-8">
+                    Aucun trade pour le moment. Démarrez le bot pour commencer.
+                  </div>
+                ) : (
+                  trades.map(trade => (
+                    <div 
+                      key={trade.id}
+                      className="flex justify-between items-center bg-slate-900/50 p-4 rounded-lg"
+                    >
+                      <div className="flex items-center gap-4">
+                        <span className={`px-3 py-1 rounded-full text-sm font-bold ${
+                          trade.type === 'BUY' 
+                            ? 'bg-green-600/20 text-green-400' 
+                            : 'bg-red-600/20 text-red-400'
+                        }`}>
+                          {trade.type}
+                        </span>
+                        <span className="text-white">${trade.price.toFixed(2)}</span>
+                        <span className="text-slate-400">{trade.amount}%</span>
+                      </div>
+                      <div className="flex items-center gap-4">
+                        <span className="text-slate-400 text-sm">{trade.time}</span>
+                        {trade.type === 'SELL' && (
+                          <span className={`font-semibold ${
+                            parseFloat(trade.profit) >= 0 ? 'text-green-400' : 'text-red-400'
+                          }`}>
+                            {parseFloat(trade.profit) >= 0 ? '+' : ''}{trade.profit} USD
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export default TradingBot;
